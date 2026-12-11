@@ -97,10 +97,58 @@ OAuth scope는 `read:user user:email repo`입니다.
 `google-genai` SDK 패키지는 현재 앱에서 사용하지 않으므로 requirements에 포함하지 않습니다.
 Gemini의 무료 티어 제한과 과부하 시 재시도 횟수를 확인하세요.
 
+## MySQL 8.0 설정
+
+Docker Compose는 기본적으로 `mysql:8.0`과 Django 웹 컨테이너를 함께 실행합니다.
+데이터는 named volume `mysql-data`에 저장되며 외부로 노출하지 않습니다.
+
+```dotenv
+DB_ENGINE=mysql
+DB_NAME=github_ai_planner
+DB_USER=planner
+DB_PASSWORD=<강한-사용자-비밀번호>
+DB_HOST=mysql
+DB_PORT=3306
+MYSQL_ROOT_PASSWORD=<강한-root-비밀번호>
+```
+
+## 소형 EC2 메모리 체크
+
+1GB RAM급 인스턴스에서는 스왑과 컨테이너 메모리 제한을 확인하세요.
+
+```bash
+free -h
+sudo fallocate -l 2G /swapfile
+sudo chmod 600 /swapfile
+sudo mkswap /swapfile
+sudo swapon /swapfile
+free -h
+docker stats --no-stream
+```
+
+현재 Compose의 웹 컨테이너는 384MB, MySQL은 384MB, Nginx는 128MB로 제한되어 있습니다.
+실제 메모리가 부족하면 컨테이너가 재시작되거나 OOM killer가 동작할 수 있으므로 스왑과 모니터링이 필요합니다.
+
+## MySQL 백업
+
+```bash
+mkdir -p backups
+docker compose exec mysql mysqldump -u root -p'<MYSQL_ROOT_PASSWORD>' --single-transaction --routines --triggers github_ai_planner > backups/github_ai_planner-$(date +%F).sql
+```
+
+복원:
+
+```bash
+docker compose exec -T mysql mysql -u root -p'<MYSQL_ROOT_PASSWORD>' github_ai_planner < backups/github_ai_planner-YYYY-MM-DD.sql
+```
+
+백업 파일에는 데이터가 포함되므로 GitHub에 커밋하지 말고 EC2 또는 별도 저장소에 암호화하여 보관하세요.
+
 ## SQLite 영속화 주기
 
-데모 목적의 SQLite 데이터는 Docker 볼륨 `sqlite-data`에 저장됩니다.
-장기 운영 또는 다중 인스턴스 배포가 필요한 경우 PostgreSQL로 전환해야 합니다.
+기본 배포는 현재 SQLite named volume이 아니라 MySQL named volume `mysql-data`를 사용합니다.
+로컬 개발에서 `DB_ENGINE=sqlite`로 명시하거나 별도 설정을 사용할 때만 SQLite를 사용하세요.
+장기 운영 시 MySQL 백업과 복구 절차를 유지 관리 대상으로 설정하세요.
 
 ## 비용 절약
 

@@ -23,8 +23,10 @@
 ## Docker 배포 기반 작업
 - [x] Dockerfile 및 docker-compose 기본 구성
 - [x] Gunicorn/Nginx 정적 파일 프록시 구성
-- [x] SQLite/static 볼륨 구성
+- [x] MySQL 8.0 서비스, utf8mb4 및 데이터 볼륨 구성
 - [x] HTTP/HTTPS 쿠키 및 CSRF 환경변수 분리
 - [x] ALLOWED_HOSTS/CSRF trusted origins 배포 안내 보강
 - [x] Gemini REST 호출 방식과 requirements 일치화
-- [ ] 실제 EC2 인스턴스에서 빌드/기동 검증
+- [ ] 실제 EC2 인스턴스에서 MySQL 빌드/마이그레이션/기동 검증
+- [ ] EC2 스왑 설정 및 메모리 상태 확인
+- [ ] MySQL mysqldump 백업 및 복원 테스트
