@@ -10,17 +10,8 @@ from django.views.decorators.csrf import csrf_exempt
 from apps.common.auth import get_current_github_user, get_guest_key, login_required_json
 from apps.github_api.github_client import GitHubClient
 from apps.plans.models import DailySummary, ProjectPlan
-from .ai_provider import call_ai, parse_ai_json
+from .ai_provider import call_ai, normalize_ai_plan, parse_ai_json
 from .prompts import build_plan_prompt, build_summary_prompt
-
-
-def can_access_plan(request, plan):
-    user = get_current_github_user(request)
-    if not user:
-        return False
-    if user.get("is_guest"):
-        return plan.guest_session_key == get_guest_key(request)
-    return plan.github_login == user.get("login")
 
 
 def get_github_client(request):
@@ -30,8 +21,31 @@ def get_github_client(request):
     return GitHubClient(access_token)
 
 
+def normalize_repo_name(repo_url):
+    repo = (repo_url or "").strip().rstrip("/")
+    if not repo:
+        return ""
+    repo = repo.replace("https://github.com/", "").replace("http://github.com/", "")
+    repo = repo.replace("https://www.github.com/", "").replace("http://www.github.com/", "")
+    if repo.startswith("github.com/"):
+        repo = repo.replace("github.com/", "", 1)
+    if repo.startswith("git@github.com:"):
+        repo = repo.replace("git@github.com:", "", 1)
+    if repo.startswith("https://"):
+        repo = repo.split("//", 1)[-1]
+    if repo.startswith("www."):
+        repo = repo.split(".", 1)[-1]
+    if "/" not in repo:
+        return ""
+    return repo
+
+
 def build_repo_context(request, repo_url):
     if not repo_url:
+        return {}
+
+    repo = normalize_repo_name(repo_url)
+    if not repo:
         return {}
 
     client = get_github_client(request)
@@ -39,20 +53,30 @@ def build_repo_context(request, repo_url):
         return {}
 
     try:
-        repo_name = repo_url.rstrip("/")
-        detail = client.get_repo_detail(repo_name)
-        readme = client.get_repo_readme(repo_name)
-        github_user = request.session.get("github_user", {})
-        recent_commits = client.get_recent_commits(repo_name, github_user.get("login"), per_page=5)
+        detail = client.get_repo_detail(repo)
+        readme = client.get_repo_readme(repo)
+        github_user = request.session.get("github_user", {}) or {}
+        recent_commits = client.get_recent_commits(repo, github_user.get("login"), per_page=5)
         return {
-            "name": detail.get("name", repo_name.split("/")[-1]),
+            "name": detail.get("name", repo.split("/")[-1]),
+            "full_name": detail.get("full_name", repo),
             "description": detail.get("description", ""),
             "language": detail.get("language", ""),
             "readme": readme,
             "recent_commits": recent_commits,
+            "repo_url": repo,
         }
     except Exception:
         return {}
+
+
+def can_access_plan(request, plan):
+    user = get_current_github_user(request)
+    if not user:
+        return False
+    if user.get("is_guest"):
+        return plan.guest_session_key == get_guest_key(request)
+    return plan.github_login == user.get("login")
 
 
 @method_decorator(csrf_exempt, name="dispatch")
@@ -84,7 +108,7 @@ class GeneratePlanView(View):
                 prompt_body["repo_context"] = repo_context
             prompt = build_plan_prompt(prompt_body)
             result = call_ai(prompt)
-            ai_plan = parse_ai_json(result["text"])
+            ai_plan = normalize_ai_plan(parse_ai_json(result["text"]))
             return JsonResponse({
                 "success": True,
                 "ai_plan": ai_plan,
@@ -130,7 +154,7 @@ class DailySummaryView(View):
         try:
             prompt = build_summary_prompt(body)
             result = call_ai(prompt)
-            summary = parse_ai_json(result["text"])
+            summary = normalize_ai_plan(parse_ai_json(result["text"]))
 
             target_date = body.get("date") or str(date.today())
             summary_payload = body.get("summary", {})

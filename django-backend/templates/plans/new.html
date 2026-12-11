@@ -133,6 +133,8 @@
 {% block content %}
 <div class="container">
     <div class="form-wrap">
+        {% csrf_token %}
+        <input type="hidden" id="csrf-token" value="{{ csrf_token }}">
         <div id="plan-state"
              data-plan-id="{{ plan.id|default:'' }}"
              data-plan-title="{{ plan.title|default:''|escapejs }}"
@@ -235,12 +237,25 @@
                 연동할 GitHub 레포
                 <span class="text-muted">(선택)</span>
             </label>
-            <div style="display:flex; gap:8px; align-items:center; margin-bottom:8px;">
-                <input type="text" id="repo-url" class="form-input" style="flex:1"
+            <div style="display:flex; gap:8px; align-items:center; margin-bottom:8px; flex-wrap:wrap;">
+                <input type="text" id="repo-url" class="form-input" style="flex:1; min-width:220px;"
                        placeholder="owner/repository-name"/>
                 <button type="button" class="btn btn-secondary" onclick="loadGitHubRepos()">
                     레포 불러오기
                 </button>
+                <button type="button" class="btn btn-secondary" onclick="showCreateRepoBox()">
+                    새 레포 생성
+                </button>
+            </div>
+            <div id="create-repo-box" style="display:none; margin-bottom:10px; border:1px solid var(--border); border-radius:var(--radius); padding:12px; background:var(--bg3);">
+                <div style="display:flex; gap:8px; align-items:center; margin-bottom:8px; flex-wrap:wrap;">
+                    <input type="text" id="new-repo-name" class="form-input" style="flex:1; min-width:180px;" placeholder="새 저장소 이름"/>
+                    <input type="text" id="new-repo-desc" class="form-input" style="flex:2; min-width:220px;" placeholder="설명(선택)"/>
+                    <label style="display:flex; align-items:center; gap:6px; font-size:12px; color:var(--text2);">
+                        <input type="checkbox" id="new-repo-private"/> Private
+                    </label>
+                    <button type="button" class="btn btn-primary" onclick="createGitHubRepo()">생성</button>
+                </div>
             </div>
             <select id="repo-select" class="form-input" onchange="applyRepoSelection()">
                 <option value="">- 내 GitHub 저장소 선택 -</option>
@@ -636,6 +651,62 @@
       const value = select.value.trim();
       if (value) {
         input.value = value;
+      }
+    }
+
+    function showCreateRepoBox() {
+      const box = document.getElementById("create-repo-box");
+      box.style.display = box.style.display === "none" ? "block" : "none";
+    }
+
+    async function createGitHubRepo() {
+      const name = document.getElementById("new-repo-name").value.trim();
+      const desc = document.getElementById("new-repo-desc").value.trim();
+      const isPrivate = document.getElementById("new-repo-private").checked;
+
+      if (!name) {
+        alert("저장소 이름을 입력해주세요.");
+        return;
+      }
+
+      const btn = document.querySelector("#create-repo-box .btn-primary");
+      btn.disabled = true;
+      btn.textContent = "생성 중...";
+
+      try {
+        const res = await fetch("/github/repos/create/", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-CSRFToken": document.getElementById("csrf-token")?.value || "",
+          },
+          body: JSON.stringify({ name, description: desc, private: isPrivate }),
+        });
+        const json = await res.json();
+
+        if (res.ok) {
+          const fullName = json.repo?.full_name || name;
+          alert("저장소가 성공적으로 생성되었습니다.");
+          document.getElementById("repo-url").value = fullName;
+          const select = document.getElementById("repo-select");
+          if (select) {
+            const option = new Option(fullName, fullName);
+            const existing = [...select.options].find(opt => opt.value === fullName);
+            if (!existing) {
+              select.add(option);
+            }
+            select.value = fullName;
+          }
+          loadGitHubRepos();
+          showCreateRepoBox();
+        } else {
+          alert(json.error || "저장소 생성에 실패했습니다.");
+        }
+      } catch (e) {
+        alert("네트워크 오류가 발생했습니다.");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "생성";
       }
     }
 

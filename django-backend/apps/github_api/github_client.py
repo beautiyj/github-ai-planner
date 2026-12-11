@@ -26,6 +26,17 @@ class GitHubClient:
         response.raise_for_status()
         return response.json()
 
+    def _post(self, endpoint: str, payload: dict = None):
+        url = f"{self.BASE_URL}{endpoint}"
+        response = requests.post(
+            url,
+            headers=self.headers,
+            json=payload or {},
+            timeout=20,
+        )
+        response.raise_for_status()
+        return response.json()
+
     def get_repos(self, per_page: int = 50) -> list:
         raw = self._get(
             "/user/repos",
@@ -139,3 +150,20 @@ class GitHubClient:
             return {"total_commits": total_commits}
         except Exception:
             return {"total_commits": 0}
+
+    def create_repo(self, name: str, description: str = "", private: bool = False, auto_init: bool = False) -> dict:
+        payload = {
+            "name": name,
+            "description": description,
+            "private": bool(private),
+            "auto_init": bool(auto_init),
+        }
+        data = self._post("/user/repos", payload)
+        return {
+            "full_name": data.get("full_name", name),
+            "name": data.get("name", name),
+            "description": data.get("description", description),
+            "html_url": data.get("html_url", ""),
+            "private": data.get("private", bool(private)),
+            "default_branch": data.get("default_branch", "main"),
+        }

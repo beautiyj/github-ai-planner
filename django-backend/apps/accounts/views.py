@@ -1,5 +1,7 @@
 import os
 import uuid
+from urllib.parse import urlencode
+
 import requests
 from django.shortcuts import redirect
 from django.http import JsonResponse
@@ -23,12 +25,20 @@ class TestLoginView(View):
 
 class GithubLoginView(View):
     def get(self, request):
-        client_id = os.getenv("GITHUB_CLIENT_ID")
+        client_id = os.getenv("GITHUB_CLIENT_ID", "").strip()
+        if not client_id:
+            return redirect("/?error=github_config_missing")
+
         scope = "read:user user:email repo"
-        github_auth_url = (
-            f"https://github.com/login/oauth/authorize"
-            f"?client_id={client_id}&scope={scope}"
-        )
+        params = {
+            "client_id": client_id,
+            "scope": scope,
+        }
+        redirect_uri = os.getenv("GITHUB_REDIRECT_URI", "").strip()
+        if redirect_uri:
+            params["redirect_uri"] = redirect_uri
+
+        github_auth_url = "https://github.com/login/oauth/authorize?" + urlencode(params)
         return redirect(github_auth_url)
 
 
@@ -42,13 +52,18 @@ class GithubCallbackView(View):
         was_guest = current_user.get("is_guest", False)
         old_guest_id = request.session.get("guest_id")
 
+        token_payload = {
+            "client_id": os.getenv("GITHUB_CLIENT_ID"),
+            "client_secret": os.getenv("GITHUB_CLIENT_SECRET"),
+            "code": code,
+        }
+        redirect_uri = os.getenv("GITHUB_REDIRECT_URI", "").strip()
+        if redirect_uri:
+            token_payload["redirect_uri"] = redirect_uri
+
         token_response = requests.post(
             "https://github.com/login/oauth/access_token",
-            data={
-                "client_id": os.getenv("GITHUB_CLIENT_ID"),
-                "client_secret": os.getenv("GITHUB_CLIENT_SECRET"),
-                "code": code,
-            },
+            data=token_payload,
             headers={"Accept": "application/json"},
             timeout=10,
         )
@@ -79,13 +94,12 @@ class GithubCallbackView(View):
         }
 
         if was_guest and old_guest_id:
-            guest_plans = ProjectPlan.objects.filter(guest_session_key=old_guest_id)
-            if guest_plans.exists():
-                guest_plans.update(
-                    github_login=login_id,
-                    guest_session_key=None,
-                )
+            ProjectPlan.objects.filter(guest_session_key=old_guest_id).update(
+                github_login=login_id,
+                guest_session_key=None,
+            )
 
+        request.session.pop("guest_id", None)
         return redirect("/dashboard/")
 
 

@@ -1,6 +1,7 @@
 from django.http import JsonResponse
 from django.views import View
 from .github_client import GitHubClient
+import json
 
 # 0406 커밋용 주석
 # GitHub 관련 API 엔드포인트
@@ -102,5 +103,35 @@ class CommitListView(View):
                 "commits": commits,  # 커밋 목록
                 "total": len(commits),   # 오늘 총 커밋 수
             })
+        except Exception as e:
+            return JsonResponse({"error": str(e)}, status=500)
+
+
+# ── POST /github/repos/ ────────────────────────────────────────
+class CreateRepoView(View):
+    """새 GitHub 저장소 생성"""
+
+    def post(self, request):
+        client = get_github_client(request)
+        if not client:
+            return JsonResponse({"error": "로그인이 필요합니다."}, status=401)
+
+        try:
+            body = json.loads(request.body)
+        except json.JSONDecodeError:
+            return JsonResponse({"error": "잘못된 JSON 형식입니다."}, status=400)
+
+        name = (body.get("name") or "").strip()
+        if not name:
+            return JsonResponse({"error": "저장소 이름이 필요합니다."}, status=400)
+
+        try:
+            repo = client.create_repo(
+                name=name,
+                description=body.get("description", ""),
+                private=bool(body.get("private", False)),
+                auto_init=bool(body.get("auto_init", False)),
+            )
+            return JsonResponse({"success": True, "repo": repo})
         except Exception as e:
             return JsonResponse({"error": str(e)}, status=500)

@@ -47,3 +47,9 @@ spring-backend/.classpath
 Thumbs.db
 desktop.ini
 .DS_Store
+
+# 임시 테스트 및 검증 파일 무시
+tmp_django_check.py
+# 혹시 모를 추가 _ 이름 패턴으로 관리하고 싶다면
+*tmp_*.py
+*_check.py

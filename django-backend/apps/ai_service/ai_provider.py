@@ -6,6 +6,51 @@ import time
 import requests
 
 
+def normalize_ai_plan(raw, fallback=None):
+    """AI 응답을 항상 JSON 딕셔너리 형태로 정규화한다."""
+    if raw is None:
+        if isinstance(fallback, dict):
+            return fallback.copy()
+        if fallback is not None:
+            return {"text": str(fallback)}
+        return {}
+
+    if isinstance(raw, dict):
+        if "text" in raw and isinstance(raw["text"], str):
+            try:
+                parsed = parse_ai_json(raw["text"])
+                if isinstance(parsed, dict):
+                    return parsed
+            except ValueError:
+                pass
+        if any(k in raw for k in ("analysis", "milestones", "stack_advice", "ideas", "total_days", "daily_goal")):
+            return raw
+        if "content" in raw and isinstance(raw["content"], dict):
+            return normalize_ai_plan(raw["content"], fallback)
+        if "result" in raw and isinstance(raw["result"], dict):
+            return normalize_ai_plan(raw["result"], fallback)
+        return raw
+
+    if isinstance(raw, list):
+        return {"items": raw}
+
+    if isinstance(raw, str):
+        cleaned = raw.strip()
+        if not cleaned:
+            raise ValueError("AI 응답이 비어 있습니다.")
+        try:
+            parsed = parse_ai_json(cleaned)
+            if isinstance(parsed, dict):
+                return parsed
+            if isinstance(parsed, list):
+                return {"items": parsed}
+            return {"text": cleaned}
+        except ValueError:
+            return {"text": cleaned}
+
+    return {"result": raw}
+
+
 def _call_gemini(prompt: str) -> str:
     api_key = os.getenv("GEMINI_API_KEY", "").strip()
     if not api_key:

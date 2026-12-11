@@ -6,7 +6,7 @@ from django.views import View
 from django.views.decorators.csrf import csrf_exempt
 from django.db.models import Q
 
-from apps.ai_service.ai_provider import call_ai, parse_ai_json
+from apps.ai_service.ai_provider import call_ai, normalize_ai_plan, parse_ai_json
 from apps.ai_service.prompts import build_plan_prompt
 from apps.common.auth import (
     get_current_github_user,
@@ -144,7 +144,7 @@ class PlanDetailView(View):
             prompt = build_plan_prompt(prompt_data)
             new_ai_result = call_ai(prompt)
             parsed = parse_ai_json(new_ai_result.get("text", plan.ai_plan))
-            plan.ai_plan = parsed if isinstance(parsed, dict) else {"text": parsed}
+            plan.ai_plan = normalize_ai_plan(parsed, plan.ai_plan)
 
         plan.save()
         return JsonResponse({"success": True, "ai_plan": plan.ai_plan})
